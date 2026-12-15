@@ -81,9 +81,18 @@ describe("runReview", () => {
   it("notes dry run mode", () => {
     const configPath = writeConfig("valid.yml", VALID_CONFIG);
 
-    runReview({ config: configPath, dryRun: true }, {});
+    runReview({ config: configPath, dryRun: true, pr: "4", repo: "acme/api" }, {});
 
     expect(logged(warnSpy)).toContain("Dry run: comments will not be published.");
+  });
+
+  it("exits 0 outside a pull request context", () => {
+    const configPath = writeConfig("valid.yml", VALID_CONFIG);
+
+    const code = runReview({ config: configPath }, {});
+
+    expect(code).toBe(EXIT_SUCCESS);
+    expect(logged(warnSpy)).toContain("Not in a pull request context");
   });
 
   it("exits 0 when the config disables the bot", () => {

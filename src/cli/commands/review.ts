@@ -34,7 +34,7 @@ function printError(error: unknown): number {
 
 function printRuntimeSummary(
   runtime: RuntimeContext,
-  selection: PullRequestSelection | undefined,
+  selection: PullRequestSelection,
   config: OpenReviewBotConfig
 ): void {
   console.warn(`Mode: ${runtime.mode}`);
@@ -42,11 +42,7 @@ function printRuntimeSummary(
   console.warn(`Config: ${runtime.configPath}`);
   console.warn(`Report: ${runtime.reportPath}`);
   console.warn(`Log level: ${runtime.logLevel}`);
-  if (selection !== undefined) {
-    console.warn(`Pull request: ${selection.owner}/${selection.repo}#${selection.number}`);
-  } else {
-    console.warn("Pull request: not detected. Pass --pr and --repo, or run in GitHub Actions.");
-  }
+  console.warn(`Pull request: ${selection.owner}/${selection.repo}#${selection.number}`);
   if (runtime.dryRun) {
     console.warn("Dry run: comments will not be published.");
   }
@@ -83,6 +79,12 @@ export function runReview(
 
   if (!config.enabled) {
     console.warn("OpenReviewBot is disabled (enabled: false). No review runs.");
+    return EXIT_SUCCESS;
+  }
+
+  // SRS stage 3: outside a pull request context, exit without a failure.
+  if (selection === undefined) {
+    console.warn("Not in a pull request context. Nothing to review.");
     return EXIT_SUCCESS;
   }
 

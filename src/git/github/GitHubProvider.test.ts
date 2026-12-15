@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { GitProviderError } from "../errors.js";
 import { GitHubProvider, type GitHubRestClient } from "./GitHubProvider.js";
@@ -20,14 +23,26 @@ function fakeClient(): GitHubRestClient {
   };
 }
 
-function provider(client: GitHubRestClient, prNumber = 42): GitHubProvider {
+function provider(
+  client: GitHubRestClient,
+  prNumber = 42,
+  env: Record<string, string | undefined> = {}
+): GitHubProvider {
   return new GitHubProvider({
     token: "test-token",
     owner: "acme",
     repo: "api",
     prNumber,
-    client
+    client,
+    env
   });
+}
+
+function writeEventPayload(payload: unknown): { dir: string; path: string } {
+  const dir = mkdtempSync(join(tmpdir(), "openreviewbot-provider-event-"));
+  const path = join(dir, "event.json");
+  writeFileSync(path, JSON.stringify(payload), "utf-8");
+  return { dir, path };
 }
 
 function pullRequestPayload(): Record<string, unknown> {
@@ -94,6 +109,56 @@ describe("GitHubProvider.getPullRequestContext", () => {
 
     expect(error.detail.recoverable).toBe(true);
     expect(error.detail.details).toEqual({ status: 502 });
+  });
+
+  it("uses the GitHub Actions event payload when it matches the target", async () => {
+    const client = fakeClient();
+    const { dir, path } = writeEventPayload({
+      pull_request: {
+        number: 42,
+        title: "From the event",
+        body: "Body",
+        base: { sha: "event-base" },
+        head: { sha: "event-head" },
+        user: { login: "event-user" }
+      },
+      repository: { full_name: "acme/api" }
+    });
+
+    try {
+      const context = await provider(client, 42, { GITHUB_EVENT_PATH: path }).getPullRequestContext();
+
+      expect(context.title).toBe("From the event");
+      expect(context.headSha).toBe("event-head");
+      expect(client.pulls.get).not.toHaveBeenCalled();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("falls back to the API when the event targets another pull request", async () => {
+    const client = fakeClient();
+    vi.mocked(client.pulls.get).mockResolvedValue({ data: pullRequestPayload() });
+    const { dir, path } = writeEventPayload({
+      pull_request: {
+        number: 7,
+        title: "Another PR",
+        base: { sha: "x" },
+        head: { sha: "y" },
+        user: { login: "other" }
+      },
+      repository: { full_name: "acme/api" }
+    });
+
+    try {
+      const context = await provider(client, 42, { GITHUB_EVENT_PATH: path }).getPullRequestContext();
+
+      expect(client.pulls.get).toHaveBeenCalledTimes(1);
+      expect(context.number).toBe(42);
+      expect(context.title).toBe("Add password reset flow");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("rejects a response that does not match the contract", async () => {
