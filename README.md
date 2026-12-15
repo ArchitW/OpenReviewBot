@@ -451,8 +451,6 @@ npm test             # Vitest
 npm run test:coverage
 ```
 
-Known issue: `npm run lint` fails on `*.test.ts` files. `tsconfig.json` excludes tests, but `eslint.config.js` loads `project: ./tsconfig.json`. The fix is a separate `tsconfig.eslint.json` that includes test files.
-
 ## Scope
 
 In the MVP:
