@@ -38,7 +38,9 @@ export default tseslint.config(
     files: ["**/*.test.ts", "**/*.spec.ts"],
     rules: {
       "@typescript-eslint/no-explicit-any": "off",
-      "@typescript-eslint/no-non-null-assertion": "off"
+      "@typescript-eslint/no-non-null-assertion": "off",
+      // Vitest assertions pass mock methods by reference, which this rule flags.
+      "@typescript-eslint/unbound-method": "off"
     }
   },
   prettierConfig
