@@ -209,8 +209,21 @@ describe("GitHubProvider.getChangedFiles", () => {
       changes: 48,
       patch: "@@ -10,6 +10,7 @@"
     });
+    expect(files[0]?.rawUrl).toBe("https://raw.example.com/1");
+    expect(files[0]?.blobUrl).toBe("https://blob.example.com/1");
     expect(files[1]?.patch).toBeUndefined();
     expect(files[1]?.path).toBe("package-lock.json");
+  });
+
+  it("treats a null patch as missing", async () => {
+    const client = fakeClient();
+    vi.mocked(client.pulls.listFiles).mockResolvedValue({
+      data: [{ filename: "image.png", status: "added", additions: 0, deletions: 0, changes: 0, patch: null }]
+    });
+
+    const files = await provider(client).getChangedFiles(42);
+
+    expect(files[0]?.patch).toBeUndefined();
   });
 
   it("requests the next page until a short page arrives", async () => {
