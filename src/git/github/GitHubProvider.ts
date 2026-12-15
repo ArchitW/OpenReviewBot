@@ -13,6 +13,7 @@ import {
 } from "../../schemas/git.js";
 import type { GitProvider } from "../GitProvider.js";
 import { gitProviderError } from "../errors.js";
+import { detectPullRequestContext, type Environment } from "./event.js";
 import type { CheckStatusUpdate } from "../types.js";
 
 const PER_PAGE = 100;
@@ -86,6 +87,8 @@ export interface GitHubProviderOptions {
   prNumber: number;
   /** Injected REST client for tests. Defaults to Octokit with the token. */
   client?: GitHubRestClient;
+  /** Environment for event payload detection. Defaults to process.env. */
+  env?: Environment;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -107,12 +110,14 @@ export class GitHubProvider implements GitProvider {
   private readonly owner: string;
   private readonly repo: string;
   private readonly prNumber: number;
+  private readonly env: Environment;
   private context: PullRequestContext | undefined;
 
   constructor(options: GitHubProviderOptions) {
     this.owner = options.owner;
     this.repo = options.repo;
     this.prNumber = options.prNumber;
+    this.env = options.env ?? process.env;
     this.client =
       options.client ?? (new Octokit({ auth: options.token }).rest as unknown as GitHubRestClient);
   }
@@ -217,6 +222,18 @@ export class GitHubProvider implements GitProvider {
   }
 
   async getPullRequestContext(): Promise<PullRequestContext> {
+    // In GitHub Actions the event payload already holds the pull request facts.
+    const fromEvent = detectPullRequestContext(this.env);
+    if (
+      fromEvent !== null &&
+      fromEvent.owner === this.owner &&
+      fromEvent.repo === this.repo &&
+      fromEvent.number === this.prNumber
+    ) {
+      this.context = fromEvent;
+      return fromEvent;
+    }
+
     const { owner, repo, prNumber } = this;
     const data = await this.send(
       "GITHUB_PR_CONTEXT_FAILED",
