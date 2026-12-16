@@ -36,6 +36,7 @@ export type ReviewSummary = z.infer<typeof ReviewSummarySchema>;
 export const ReviewReportSchema = z.object({
   tool: z.literal("OpenReviewBot"),
   version: z.string(),
+  prompt_version: z.string().optional(),
   provider: z.enum(["github"]),
   repository: z.string(),
   pull_request: z.number().int().positive(),
