@@ -1,0 +1,21 @@
+{
+  "summary": {
+    "risk_level": "high",
+    "text": "Adds password reset helper logic without token expiry validation.",
+    "changed_areas": ["auth"],
+    "review_focus": ["token expiry"],
+    "test_observations": ["No tests for expired tokens."]
+  },
+  "findings": [
+    {
+      "file": "src/auth/reset.ts",
+      "line": 2,
+      "severity": "high",
+      "category": "security",
+      "title": "Reset token is not validated",
+      "message": "The token is only checked for length and not for expiry or validity.",
+      "suggestion": "Validate the token expiry and signature before resetting the password.",
+      "confidence": 0.91
+    }
+  ]
+}

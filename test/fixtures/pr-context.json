@@ -1,0 +1,12 @@
+{
+  "provider": "github",
+  "owner": "acme",
+  "repo": "api",
+  "number": 42,
+  "title": "Add password reset flow",
+  "body": "Resets passwords by email.",
+  "baseSha": "abc123",
+  "headSha": "def456",
+  "author": "dev",
+  "url": "https://github.com/acme/api/pull/42"
+}

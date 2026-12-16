@@ -1,0 +1,15 @@
+{
+  "action": "opened",
+  "number": 42,
+  "pull_request": {
+    "number": 42,
+    "title": "Add password reset flow",
+    "body": "Resets passwords by email.",
+    "user": { "login": "dev" },
+    "head": { "sha": "def456" },
+    "base": { "sha": "abc123" }
+  },
+  "repository": {
+    "full_name": "acme/api"
+  }
+}

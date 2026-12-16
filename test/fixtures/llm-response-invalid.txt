@@ -1,0 +1,5 @@
+```json
+{
+  "summary": {
+    "risk_level": "high",
+    "text": "Missing closing braces"

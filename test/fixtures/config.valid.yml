@@ -1,0 +1,38 @@
+enabled: true
+
+llm:
+  base_url: https://llm.example.com/v1
+  model: qwen2.5-coder-32b
+  api_key_env: LLM_API_KEY
+  temperature: 0.1
+  max_tokens: 4096
+  timeout_seconds: 120
+
+review:
+  mode: diff
+  max_comments: 20
+  min_confidence: 0.75
+  fail_on:
+    - critical
+
+skills:
+  summary: true
+  bug_risk: true
+  security: true
+  tests: true
+  code_quality: true
+  performance: false
+  documentation: false
+
+comments:
+  inline: true
+  summary: true
+  update_existing_summary: true
+  include_confidence: true
+  include_model_name: true
+
+privacy:
+  redact_secrets: true
+  store_prompts: false
+  store_llm_responses: false
+  log_prompt_metadata: true
