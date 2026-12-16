@@ -77,6 +77,15 @@ export function recordError(
 /** Convert string errors returned by a skill into structured error records. */
 export function errorsFromSkillMessages(messages: string[]): OpenReviewBotError[] {
   return messages.map((message) => {
+    const llmCode = /^(LLM_[A-Z0-9_]+):\s*(.*)$/.exec(message);
+    if (llmCode !== null) {
+      return OpenReviewBotErrorSchema.parse({
+        code: llmCode[1] ?? "LLM_ERROR",
+        message: llmCode[2] ?? message,
+        stage: "llm",
+        recoverable: true
+      });
+    }
     const parseFailure = /parse|json/i.test(message);
     return OpenReviewBotErrorSchema.parse({
       code: parseFailure ? "LLM_INVALID_JSON" : "SKILL_EXECUTION_FAILED",
