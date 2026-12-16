@@ -56,6 +56,8 @@ export interface PipelineDependencies {
   logger?: PipelineLogger;
   /** Report writer override for tests. */
   writeReport?: (path: string, report: ReviewReport) => Promise<void>;
+  /** Config overrides from action inputs or CLI flags. */
+  configOverrides?: Record<string, unknown>;
 }
 
 const LOG_LEVEL_WEIGHT: Record<LogLevel, number> = {
@@ -138,7 +140,7 @@ export async function runOpenReviewBot(
   logger.debug(`OpenReviewBot pipeline start (mode=${runtime.mode}, provider=${runtime.provider}).`);
 
   // Stage 2: load and validate config. Invalid config fails fast.
-  const config = loadConfig(runtime.configPath);
+  const config = loadConfig(runtime.configPath, deps.configOverrides ?? {});
 
   if (!config.enabled) {
     logger.info("OpenReviewBot is disabled (enabled: false). No review runs.");
@@ -206,6 +208,7 @@ export async function runOpenReviewBot(
     const skillErrors = errorsFromSkillMessages(skillResult.errors);
     for (const structured of skillErrors) {
       errors.push(formatError(structured));
+      logger.error(formatError(structured));
     }
     hasLlmError = hasLlmFailure(skillErrors);
 
