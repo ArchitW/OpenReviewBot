@@ -1,0 +1,11 @@
+node_modules
+src
+*.md
+.git
+.github
+.context
+.ai
+docs
+tickets
+test-repo
+coverage
