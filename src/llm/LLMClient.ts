@@ -6,4 +6,6 @@ import type { NormalizedLLMResponse, LLMRequest } from "../schemas/llm.js";
  */
 export interface LLMClient {
   chat(request: LLMRequest): Promise<NormalizedLLMResponse>;
+  /** Default request settings for secondary prompts such as JSON repair. */
+  readonly defaults?: Pick<LLMRequest, "model" | "temperature" | "max_tokens">;
 }

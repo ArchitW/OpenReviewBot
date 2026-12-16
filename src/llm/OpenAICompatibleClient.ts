@@ -86,6 +86,14 @@ export class OpenAICompatibleClient implements LLMClient {
   private readonly fetchImpl: typeof fetch;
   private readonly sleep: (milliseconds: number) => Promise<void>;
 
+  get defaults(): Pick<LLMRequest, "model" | "temperature" | "max_tokens"> {
+    return {
+      model: this.config.model,
+      temperature: this.config.temperature,
+      max_tokens: this.config.max_tokens
+    };
+  }
+
   constructor(options: OpenAICompatibleClientOptions) {
     this.config = options.config;
     const env = options.env ?? process.env;
