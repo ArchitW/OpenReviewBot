@@ -277,9 +277,15 @@ export class GitHubProvider implements GitProvider {
     return files;
   }
 
-  async postSummaryComment(comment: SummaryComment): Promise<PublishedComment> {
+  async postSummaryComment(
+    comment: SummaryComment,
+    options?: { updateExisting?: boolean }
+  ): Promise<PublishedComment> {
     const { owner, repo, prNumber } = this;
-    const existingId = await this.findSummaryCommentId(comment.marker);
+    const existingId =
+      options?.updateExisting === false
+        ? undefined
+        : await this.findSummaryCommentId(comment.marker);
 
     if (existingId !== undefined) {
       const data = await this.send(

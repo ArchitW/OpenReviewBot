@@ -14,8 +14,11 @@ export interface GitProvider {
   /** Read the changed files with their patches. */
   getChangedFiles(prNumber: number): Promise<ChangedFile[]>;
 
-  /** Create the summary comment, or update the existing one. */
-  postSummaryComment(comment: SummaryComment): Promise<PublishedComment>;
+  /** Create the summary comment, or update the existing one when updateExisting is not false. */
+  postSummaryComment(
+    comment: SummaryComment,
+    options?: { updateExisting?: boolean }
+  ): Promise<PublishedComment>;
 
   /** Post one review comment per finding. */
   postInlineComments(comments: InlineComment[]): Promise<PublishedComment[]>;
