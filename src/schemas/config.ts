@@ -96,6 +96,7 @@ export type PrivacyConfig = z.infer<typeof PrivacyConfigSchema>;
 // Complete Config
 export const OpenReviewBotConfigSchema = z.object({
   enabled: z.boolean().default(true),
+  strict: z.boolean().default(false),
   llm: LLMConfigSchema,
   review: ReviewConfigSchema.default({}),
   skills: SkillConfigSchema.default({}),
@@ -109,6 +110,7 @@ export type OpenReviewBotConfig = z.infer<typeof OpenReviewBotConfigSchema>;
 // `llm` has no full default because `base_url` and `model` are required.
 export const DEFAULT_CONFIG = {
   enabled: true,
+  strict: false,
   review: {
     mode: "diff" as const,
     max_comments: 20,
