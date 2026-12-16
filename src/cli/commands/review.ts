@@ -1,4 +1,9 @@
+import { discoverConfigPath } from "../../config/discoverConfig.js";
 import { loadConfig } from "../../config/loadConfig.js";
+import {
+  runOpenReviewBot,
+  type PipelineDependencies
+} from "../../pipeline/runReview.js";
 import type { OpenReviewBotConfig } from "../../schemas/config.js";
 import type { RuntimeContext } from "../../schemas/runtime.js";
 import {
@@ -19,7 +24,10 @@ export const EXIT_BLOCKING_FINDINGS = 2;
 export interface ReviewCommandOptions extends RuntimeArgs, PullRequestArgs {
   provider?: string | undefined;
   config?: string | undefined;
+  debug?: boolean | undefined;
 }
+
+export type ReviewDependencies = Omit<PipelineDependencies, "env" | "selection">;
 
 function printError(error: unknown): number {
   if (error instanceof CliUsageError) {
@@ -48,30 +56,47 @@ function printRuntimeSummary(
   }
 }
 
+function validateRequiredEnvironment(config: OpenReviewBotConfig, env: Environment): void {
+  const apiKeyEnv = config.llm.api_key_env;
+  const apiKey = env[apiKeyEnv];
+  if (apiKey === undefined || apiKey.trim().length === 0) {
+    throw new CliUsageError(
+      `LLM configuration is incomplete. Missing environment variable: ${apiKeyEnv}. Set ${apiKeyEnv} to your LLM API key (use "dummy" if the endpoint does not require auth).`
+    );
+  }
+}
+
 /**
  * Run the review command.
  * Returns the process exit code: 0 success, 1 error, 2 blocking findings.
  */
-export function runReview(
+export async function runReview(
   options: ReviewCommandOptions = {},
-  env: Environment = process.env
-): number {
+  env: Environment = process.env,
+  deps: ReviewDependencies = {}
+): Promise<number> {
   let runtime: RuntimeContext;
   let selection: PullRequestSelection | undefined;
   let config: OpenReviewBotConfig;
 
   try {
+    const explicitConfig = options.config?.trim();
+    const configPath =
+      explicitConfig !== undefined && explicitConfig.length > 0
+        ? explicitConfig
+        : discoverConfigPath();
     runtime = buildRuntimeContext(
       {
         provider: options.provider,
-        configPath: options.config,
+        configPath,
         reportPath: options.reportPath,
         logLevel: options.logLevel,
-        dryRun: options.dryRun
+        dryRun: options.dryRun,
+        debug: options.debug
       },
       env
     );
-    config = loadConfig(runtime.configPath);
+    config = loadConfig(runtime.configPath, {}, env);
     selection = buildPullRequestSelection({ pr: options.pr, repo: options.repo }, env);
   } catch (error) {
     return printError(error);
@@ -88,8 +113,21 @@ export function runReview(
     return EXIT_SUCCESS;
   }
 
+  try {
+    validateRequiredEnvironment(config, env);
+  } catch (error) {
+    return printError(error);
+  }
+
   printRuntimeSummary(runtime, selection, config);
 
-  console.error("error: the review pipeline is not implemented yet (ticket T-024). No comments were posted.");
-  return EXIT_ERROR;
+  try {
+    return await runOpenReviewBot(runtime, {
+      ...deps,
+      env,
+      selection
+    });
+  } catch (error) {
+    return printError(error);
+  }
 }

@@ -20,6 +20,7 @@ import type { ValidatedFinding } from "../schemas/findings.js";
 import type { LogLevel, RuntimeContext } from "../schemas/runtime.js";
 import type { ReviewReport, ReviewStats, ReviewSummary } from "../schemas/reports.js";
 import { runCombinedReviewSkill } from "../skills/combinedReviewSkill.js";
+import { PROMPT_VERSION } from "../skills/prompts/index.js";
 import {
   errorsFromSkillMessages,
   failedReviewSummary,
@@ -140,7 +141,7 @@ export async function runOpenReviewBot(
   logger.debug(`OpenReviewBot pipeline start (mode=${runtime.mode}, provider=${runtime.provider}).`);
 
   // Stage 2: load and validate config. Invalid config fails fast.
-  const config = loadConfig(runtime.configPath, deps.configOverrides ?? {});
+  const config = loadConfig(runtime.configPath, deps.configOverrides ?? {}, env);
 
   if (!config.enabled) {
     logger.info("OpenReviewBot is disabled (enabled: false). No review runs.");
@@ -194,6 +195,11 @@ export async function runOpenReviewBot(
   } else {
     // Stage 9: run review skills against the redacted context.
     const llm = deps.llm ?? createLLMClient(config.llm, { env });
+    if (config.privacy.log_prompt_metadata) {
+      logger.debug(
+        `LLM prompt metadata: skill=combined_review model=${config.llm.model} prompt_version=${PROMPT_VERSION} files=${reviewableFiles.length} chunks=${reviewContext.chunks.length} chunked=${String(reviewContext.chunked)} diff_chars=${reviewContext.diffText.length}`
+      );
+    }
     const skillResult = await runCombinedReviewSkill(
       {
         pr,
@@ -204,6 +210,11 @@ export async function runOpenReviewBot(
       },
       llm
     );
+    if (config.privacy.log_prompt_metadata) {
+      logger.debug(
+        `LLM response metadata: skill=combined_review model=${skillResult.rawResponse?.model ?? config.llm.model} findings=${skillResult.findings.length} errors=${skillResult.errors.length}`
+      );
+    }
 
     const skillErrors = errorsFromSkillMessages(skillResult.errors);
     for (const structured of skillErrors) {

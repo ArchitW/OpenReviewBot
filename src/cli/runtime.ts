@@ -22,6 +22,7 @@ export interface RuntimeArgs {
   reportPath?: string | undefined;
   logLevel?: string | undefined;
   dryRun?: boolean | undefined;
+  debug?: boolean | undefined;
 }
 
 export interface PullRequestSelection {
@@ -104,7 +105,13 @@ export function buildRuntimeContext(args: RuntimeArgs = {}, env: Environment = p
     throw new CliUsageError(`Unsupported provider "${provider}". The MVP supports github only.`);
   }
 
-  const logLevel = nonEmpty(args.logLevel) ?? "info";
+  const debugFromEnv = (env["OPENREVIEWBOT_DEBUG"] ?? "").toLowerCase() === "true";
+  const logLevel =
+    args.debug === true
+      ? "debug"
+      : (nonEmpty(args.logLevel) ??
+        nonEmpty(env["OPENREVIEWBOT_LOG_LEVEL"]) ??
+        (debugFromEnv ? "debug" : "info"));
   if (!LogLevelSchema.safeParse(logLevel).success) {
     throw new CliUsageError(
       `Invalid log level "${logLevel}". Use debug, info, warn, or error.`

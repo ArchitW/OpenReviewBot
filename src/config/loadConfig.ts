@@ -36,23 +36,25 @@ export type {
 
 const ENV_PLACEHOLDER = /^\$\{([^}]+)\}$/;
 
+export type Environment = Record<string, string | undefined>;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function resolveEnvVars(obj: unknown): unknown {
+function resolveEnvVars(obj: unknown, env: Environment): unknown {
   if (typeof obj === "string") {
     return obj.replace(/\$\{([^}]+)\}/g, (_match, envVar: string) => {
-      return process.env[envVar] ?? `\${${envVar}}`;
+      return env[envVar] ?? `\${${envVar}}`;
     });
   }
   if (Array.isArray(obj)) {
-    return obj.map(resolveEnvVars);
+    return obj.map((item) => resolveEnvVars(item, env));
   }
   if (obj && typeof obj === "object") {
     const result: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(obj)) {
-      result[key] = resolveEnvVars(value);
+      result[key] = resolveEnvVars(value, env);
     }
     return result;
   }
@@ -86,20 +88,24 @@ function deepMerge(
  * The value can come from the config file, an unresolved ${VAR} placeholder, or
  * the fallback environment variable.
  */
-function resolveRequiredSetting(value: unknown, fallbackEnvVar: string): string | undefined {
+function resolveRequiredSetting(
+  value: unknown,
+  fallbackEnvVar: string,
+  env: Environment
+): string | undefined {
   if (typeof value === "string" && value.trim().length > 0) {
     const trimmed = value.trim();
     const placeholder = ENV_PLACEHOLDER.exec(trimmed);
     if (!placeholder) {
       return trimmed;
     }
-    const envValue = process.env[placeholder[1] ?? ""];
+    const envValue = env[placeholder[1] ?? ""];
     if (envValue && envValue.length > 0) {
       return envValue;
     }
   }
 
-  const fallback = process.env[fallbackEnvVar];
+  const fallback = env[fallbackEnvVar];
   return fallback && fallback.length > 0 ? fallback : undefined;
 }
 
@@ -111,7 +117,8 @@ function resolveRequiredSetting(value: unknown, fallbackEnvVar: string): string 
  */
 export function loadConfig(
   configPath: string,
-  overrides: Record<string, unknown> = {}
+  overrides: Record<string, unknown> = {},
+  env: Environment = process.env
 ): OpenReviewBotConfig {
   let config: Record<string, unknown> = {};
 
@@ -129,7 +136,7 @@ export function loadConfig(
   }
 
   // Resolve environment variables
-  const resolved = resolveEnvVars(config);
+  const resolved = resolveEnvVars(config, env);
   config = isRecord(resolved) ? resolved : {};
 
   // Apply defaults, then overrides
@@ -138,8 +145,8 @@ export function loadConfig(
 
   // Fill required LLM settings from the environment when the config leaves them empty
   const llm = isRecord(merged["llm"]) ? { ...merged["llm"] } : {};
-  const baseUrl = resolveRequiredSetting(llm["base_url"], "LLM_BASE_URL");
-  const model = resolveRequiredSetting(llm["model"], "LLM_MODEL");
+  const baseUrl = resolveRequiredSetting(llm["base_url"], "LLM_BASE_URL", env);
+  const model = resolveRequiredSetting(llm["model"], "LLM_MODEL", env);
 
   const missing: string[] = [];
   if (!baseUrl) {
