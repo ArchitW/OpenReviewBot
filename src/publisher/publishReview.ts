@@ -137,3 +137,85 @@ export async function upsertSummaryComment(
     updateExisting: config.comments.update_existing_summary
   });
 }
+
+export interface InlineCommentFailure {
+  finding: ValidatedFinding;
+  error: unknown;
+}
+
+export interface InlinePublishResult {
+  published: PublishedComment[];
+  failed: InlineCommentFailure[];
+}
+
+/** Format one inline review comment (Prompt Contracts 23). */
+export function formatInlineComment(
+  finding: ValidatedFinding,
+  config: CommentConfigSource
+): string {
+  const lines = [
+    `**OpenReviewBot finding — ${capitalize(finding.category)} / ${capitalize(finding.severity)}**`,
+    "",
+    finding.message
+  ];
+
+  if (finding.suggestion !== undefined && finding.suggestion.trim().length > 0) {
+    lines.push("", `**Suggestion:** ${finding.suggestion}`);
+  }
+
+  if (config.comments.include_confidence) {
+    lines.push("", `Confidence: ${finding.confidence.toFixed(2)}`);
+  }
+
+  return lines.join("\n");
+}
+
+/**
+ * Publish inline review comments for publishable findings. Each finding is sent
+ * separately so one API failure does not stop the remaining comments.
+ */
+export async function publishInlineComments(
+  pr: PullRequestContext,
+  findings: ValidatedFinding[],
+  config: CommentConfigSource,
+  provider?: GitProvider
+): Promise<InlinePublishResult> {
+  const publishable = findings.filter((finding) => finding.publishable);
+  if (publishable.length === 0 || !config.comments.inline) {
+    return { published: [], failed: [] };
+  }
+
+  const git = provider ?? defaultProvider(pr);
+  const published: PublishedComment[] = [];
+  const failed: InlineCommentFailure[] = [];
+
+  for (const finding of publishable) {
+    const comment = {
+      file: finding.file,
+      line: finding.line,
+      body: formatInlineComment(finding, config),
+      side: "RIGHT" as const,
+      ...(finding.id === undefined ? {} : { findingId: finding.id })
+    };
+
+    try {
+      const created = await git.postInlineComments([comment]);
+      published.push(...created);
+    } catch (error) {
+      failed.push({ finding, error });
+    }
+  }
+
+  return { published, failed };
+}
+
+/** Publish inline comments for publishable findings and return published records. */
+export async function postInlineComments(
+  pr: PullRequestContext,
+  findings: ValidatedFinding[],
+  config: CommentConfigSource,
+  provider?: GitProvider
+): Promise<PublishedComment[]> {
+  const result = await publishInlineComments(pr, findings, config, provider);
+  return result.published;
+}

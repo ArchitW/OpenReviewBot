@@ -2,11 +2,18 @@ import { describe, expect, it, vi } from "vitest";
 import type { GitProvider } from "../git/GitProvider.js";
 import { GitProviderError } from "../git/errors.js";
 import { DEFAULT_CONFIG, type OpenReviewBotConfig } from "../schemas/config.js";
-import type { PublishedComment, SummaryComment } from "../schemas/comments.js";
+import type { InlineComment, PublishedComment, SummaryComment } from "../schemas/comments.js";
 import type { ValidatedFinding } from "../schemas/findings.js";
 import type { PullRequestContext } from "../schemas/git.js";
 import type { ReviewSummary } from "../schemas/reports.js";
-import { formatSummaryComment, upsertSummaryComment, type SummaryCommentInput } from "./publishReview.js";
+import {
+  formatInlineComment,
+  formatSummaryComment,
+  postInlineComments,
+  publishInlineComments,
+  upsertSummaryComment,
+  type SummaryCommentInput
+} from "./publishReview.js";
 
 const PR: PullRequestContext = {
   provider: "github",
@@ -194,6 +201,186 @@ describe("upsertSummaryComment", () => {
     delete process.env["GITHUB_TOKEN"];
     try {
       await expect(upsertSummaryComment(PR, input(), config())).rejects.toThrow("GITHUB_TOKEN");
+    } finally {
+      if (previous !== undefined) {
+        process.env["GITHUB_TOKEN"] = previous;
+      }
+    }
+  });
+});
+
+function fakeInlineProvider(
+  failFindingIds: string[] = []
+): GitProvider & { postInlineComments: ReturnType<typeof vi.fn> } {
+  let nextId = 100;
+  const postInlineComments = vi.fn<
+    (comments: InlineComment[]) => Promise<PublishedComment[]>
+  >((comments) => {
+    const results: PublishedComment[] = [];
+    for (const comment of comments) {
+      if (comment.findingId !== undefined && failFindingIds.includes(comment.findingId)) {
+        return Promise.reject(new Error(`failed to post ${comment.findingId}`));
+      }
+      nextId += 1;
+      results.push({
+        id: nextId,
+        type: "inline",
+        file: comment.file,
+        line: comment.line,
+        findingId: comment.findingId,
+        url: `https://github.com/acme/api/pull/42#discussion_r${nextId}`
+      });
+    }
+    return Promise.resolve(results);
+  });
+
+  return {
+    getPullRequestContext: vi.fn(),
+    getChangedFiles: vi.fn(),
+    postSummaryComment: vi.fn(),
+    postInlineComments,
+    setCheckStatus: vi.fn()
+  };
+}
+
+const SECOND_FINDING: ValidatedFinding = {
+  ...FINDING,
+  id: "orb_002",
+  line: 50,
+  severity: "medium",
+  category: "bug",
+  title: "Missing null check",
+  message: "The value can be null.",
+  suggestion: "Add a null check.",
+  confidence: 0.8
+};
+
+describe("formatInlineComment", () => {
+  it("formats the finding using the inline comment contract", () => {
+    const body = formatInlineComment(FINDING, config());
+
+    expect(body).toBe(
+      [
+        "**OpenReviewBot finding — Security / High**",
+        "",
+        "The expiry is not validated.",
+        "",
+        "**Suggestion:** Check expiry.",
+        "",
+        "Confidence: 0.91"
+      ].join("\n")
+    );
+  });
+
+  it("uses title-case categories and severities", () => {
+    const body = formatInlineComment(SECOND_FINDING, config());
+
+    expect(body.startsWith("**OpenReviewBot finding — Bug / Medium**")).toBe(true);
+  });
+
+  it("omits suggestion when it is empty or missing", () => {
+    const body = formatInlineComment({ ...FINDING, suggestion: undefined }, config());
+
+    expect(body).not.toContain("**Suggestion:**");
+    expect(body).toContain("Confidence: 0.91");
+  });
+
+  it("omits confidence when include_confidence is false", () => {
+    const body = formatInlineComment(FINDING, config({ include_confidence: false }));
+
+    expect(body).not.toContain("Confidence:");
+  });
+});
+
+describe("publishInlineComments and postInlineComments", () => {
+  it("posts each publishable finding as a RIGHT-side comment", async () => {
+    const provider = fakeInlineProvider();
+
+    const published = await postInlineComments(PR, [FINDING, SECOND_FINDING], config(), provider);
+
+    expect(published).toHaveLength(2);
+    expect(provider.postInlineComments).toHaveBeenCalledTimes(2);
+    const firstComments = provider.postInlineComments.mock.calls[0]?.[0] as InlineComment[];
+    expect(firstComments).toHaveLength(1);
+    expect(firstComments[0]).toMatchObject({
+      file: "src/auth/reset.ts",
+      line: 42,
+      side: "RIGHT",
+      findingId: "orb_001"
+    });
+    expect(firstComments[0]?.body).toContain("**OpenReviewBot finding — Security / High**");
+    expect(published[0]).toMatchObject({
+      type: "inline",
+      file: "src/auth/reset.ts",
+      line: 42,
+      findingId: "orb_001"
+    });
+    expect(published[0]?.url).toContain("discussion_r");
+  });
+
+  it("skips findings that are not publishable", async () => {
+    const provider = fakeInlineProvider();
+    const invalid = { ...SECOND_FINDING, valid: false, publishable: false };
+
+    const published = await postInlineComments(PR, [FINDING, invalid], config(), provider);
+
+    expect(published).toHaveLength(1);
+    expect(provider.postInlineComments).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns no comments and skips the provider when there are no publishable findings", async () => {
+    const provider = fakeInlineProvider();
+
+    const published = await postInlineComments(PR, [], config(), provider);
+
+    expect(published).toEqual([]);
+    expect(provider.postInlineComments).not.toHaveBeenCalled();
+  });
+
+  it("returns no comments when inline comments are disabled", async () => {
+    const provider = fakeInlineProvider();
+
+    const published = await postInlineComments(
+      PR,
+      [FINDING],
+      config({ inline: false }),
+      provider
+    );
+
+    expect(published).toEqual([]);
+    expect(provider.postInlineComments).not.toHaveBeenCalled();
+  });
+
+  it("continues with other findings when one API call fails", async () => {
+    const provider = fakeInlineProvider(["orb_001"]);
+
+    const result = await publishInlineComments(
+      PR,
+      [FINDING, SECOND_FINDING],
+      config(),
+      provider
+    );
+
+    expect(provider.postInlineComments).toHaveBeenCalledTimes(2);
+    expect(result.published).toHaveLength(1);
+    expect(result.published[0]?.findingId).toBe("orb_002");
+    expect(result.failed).toHaveLength(1);
+    expect(result.failed[0]?.finding.id).toBe("orb_001");
+  });
+
+  it("returns only published comments from postInlineComments when one fails", async () => {
+    const provider = fakeInlineProvider(["orb_002"]);
+
+    const published = await postInlineComments(PR, [FINDING, SECOND_FINDING], config(), provider);
+
+    expect(published.map((comment) => comment.findingId)).toEqual(["orb_001"]);
+  });
+
+  it("requires GITHUB_TOKEN when inline comments exist and no provider is supplied", async () => {
+    const previous = process.env["GITHUB_TOKEN"];
+    delete process.env["GITHUB_TOKEN"];
+    try {
+      await expect(postInlineComments(PR, [FINDING], config())).rejects.toThrow("GITHUB_TOKEN");
     } finally {
       if (previous !== undefined) {
         process.env["GITHUB_TOKEN"] = previous;
