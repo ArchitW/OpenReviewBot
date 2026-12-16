@@ -1,0 +1,36 @@
+name: OpenReviewBot
+description: Self-hostable AI PR review bot using local or OpenAI-compatible LLMs
+
+inputs:
+  config:
+    description: Path to OpenReviewBot config file
+    required: false
+    default: .openreviewbot.yml
+
+  dry-run:
+    description: Run without posting GitHub comments
+    required: false
+    default: "false"
+
+  fail-on:
+    description: Severity threshold that causes job failure
+    required: false
+    default: ""
+
+  max-comments:
+    description: Maximum number of inline comments
+    required: false
+    default: ""
+
+  report-path:
+    description: Path to write JSON report
+    required: false
+    default: openreviewbot-report.json
+
+runs:
+  using: node20
+  main: dist/action/index.js
+
+branding:
+  icon: shield
+  color: blue
